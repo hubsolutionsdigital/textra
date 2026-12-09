@@ -20,7 +20,7 @@ import { parseHTML } from 'linkedom';
 import { UPLOAD_DIR } from './db.js';
 
 /** The same describer the in-page helper uses when a comment is left (see public/describe.js). */
-const describeTarget = new Function(
+export const describeTarget = new Function(
   `${fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'public', 'describe.js'), 'utf8')}\nreturn describeTarget;`,
 )();
 

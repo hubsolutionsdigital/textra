@@ -4,6 +4,7 @@ import { api, fileUrls } from '../api.js';
 import AppHeader from '../components/AppHeader.jsx';
 import CommentCard from '../components/CommentCard.jsx';
 import Modal from '../components/Modal.jsx';
+import AiReview from '../components/AiReview.jsx';
 import { isActionable, isExtendedRound, roundName, versionLabel } from '../guidance.js';
 import { shareUrl, stageInfo } from '../stage.js';
 import { formatDate, parseDate, plural, timeAgo } from '../util.js';
@@ -933,6 +934,7 @@ function DeletePagesModal({ pages, all, commentCount, onClose, onConfirm }) {
 
 function ScreenRow({ project, screen, comments, mutate, onMove, first, last, selecting, selected, onToggle }) {
   const [editing, setEditing] = useState(false);
+  const [aiOpen, setAiOpen] = useState(false);
   const [title, setTitle] = useState(screen.title);
   const [note, setNote] = useState(screen.note);
   const open = comments.filter((c) => c.status === 'open' && isActionable(c)).length;
@@ -949,6 +951,7 @@ function ScreenRow({ project, screen, comments, mutate, onMove, first, last, sel
 
   return (
     <div className={`screen-row ${selected ? 'selected' : ''}`}>
+      {aiOpen && <AiReview project={project} screen={screen} onClose={() => setAiOpen(false)} />}
       {selecting && (
         <input
           type="checkbox"
@@ -1023,6 +1026,11 @@ function ScreenRow({ project, screen, comments, mutate, onMove, first, last, sel
               }}
             />
           </label>
+          {screen.current_version && (
+            <button className="btn btn-sm btn-ghost" onClick={() => setAiOpen(true)} title="Internal AI design review">
+              ✨ AI review
+            </button>
+          )}
           <button className="btn btn-sm btn-ghost" onClick={() => setEditing(true)}>
             Edit
           </button>

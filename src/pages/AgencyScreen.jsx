@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { api, fileUrls } from '../api.js';
 import ReviewViewer from '../components/ReviewViewer.jsx';
+import AiReview from '../components/AiReview.jsx';
 import { versionLabel } from '../guidance.js';
 
 export default function AgencyScreen() {
@@ -14,6 +15,7 @@ export default function AgencyScreen() {
   const [data, setData] = useState(null);
   const [versionId, setVersionId] = useState(null);
   const [error, setError] = useState('');
+  const [aiOpen, setAiOpen] = useState(false);
 
   const load = useCallback(
     () => api('GET', apiBase).then(setData, (e) => setError(e.message)),
@@ -67,9 +69,15 @@ export default function AgencyScreen() {
                 ))}
               </select>
             )}
+            {!teamToken && screen.current_version && (
+              <button className="btn btn-sm btn-ghost" onClick={() => setAiOpen(true)} title="Internal AI design review">
+                ✨ AI review
+              </button>
+            )}
           </>
         }
       />
+      {aiOpen && <AiReview project={project} screen={screen} onClose={() => setAiOpen(false)} />}
     </div>
   );
 }

@@ -13,13 +13,21 @@ const { createApp } = await import('./app.js');
 
 const sent = [];
 const mailer = { send: async (m) => sent.push(m) };
+// Stand-in for Claude in the AI design review: records the request and returns a canned review.
+const aiCalls = [];
+let aiReply = null;
+const aiReviewer = async (request) => {
+  aiCalls.push(request);
+  if (aiReply instanceof Error) throw aiReply;
+  return { result: aiReply, usage: { input_tokens: 1200, output_tokens: 800 }, model: 'claude-opus-5-5' };
+};
 
 let server;
 let base;
 let cookie = '';
 
 before(async () => {
-  const app = createApp(openDb(path.join(dir, 'test.db')), { mailer });
+  const app = createApp(openDb(path.join(dir, 'test.db')), { mailer, aiReviewer, aiReady: () => true });
   await new Promise((resolve) => {
     server = app.listen(0, resolve);
   });
@@ -1075,4 +1083,91 @@ test('extended support round: opened after the final, client must accept the ter
   assert.equal(r.data.project.terms_ack_round, null);
   assert.match(r.data.project.extended_terms, /no further revisions/);
   assert.match(r.data.events[0].message, /after approval by Jane/);
+});
+
+test('AI design review: page outline with numbered sections goes to the model; results are stored and rated', async () => {
+  await api('POST', '/api/auth/register', { email: 'ai@studio.test', name: 'Studio', password: 'password1' });
+  let r = await api('POST', '/api/projects', { name: 'Acme Corp', client_name: 'Acme', notify_emails: 'pm@studio.test' });
+  const projectId = r.data.project.id;
+  const html = `<html><head><title>Acme · Engineering services</title></head><body>
+    <header><nav><a href="index.html">Home</a><a href="services.html">Services</a><a href="contact.html">Contact</a></nav></header>
+    <main>
+      <section><h1>Engineering that keeps plants running</h1><p>We design, maintain and upgrade industrial systems for manufacturers across Asia.</p><a class="btn" href="contact.html">Request a consultation</a></section>
+      <section id="clients"><h2>Trusted by</h2><img src="a.png" alt="Shell"><img src="b.png"></section>
+      <section><h2>Get in touch</h2><form><label for="n">Your name</label><input id="n"><input name="email" placeholder="Work email"><button>Send</button></form></section>
+    </main>
+    <footer><p>© Acme Pte Ltd · 1 Example Road, Singapore</p><a href="privacy.html">Privacy</a></footer>
+  </body></html>`;
+  const fd = new FormData();
+  fd.append('title', 'Home');
+  fd.append('file', new Blob([html], { type: 'text/html' }), 'index.html');
+  r = await api('POST', `/api/projects/${projectId}/screens`, fd);
+  const screenId = r.data.screens[0].id;
+
+  r = await api('GET', '/api/ai/status');
+  assert.equal(r.data.configured, true);
+  assert.ok(r.data.industries.some((i) => i.key === 'corporate'));
+  await api('PUT', '/api/ai/principles', { principles: 'One primary action per section.' });
+
+  aiReply = {
+    summary: 'Clear hero; proof is thin.',
+    page_goal: 'Get qualified enquiries.',
+    sections: [{ section: 1, name: 'Hero', purpose: 'Say what Acme does', rationale: 'Leads with the outcome buyers care about.' }],
+    checklist: [
+      { id: 'value-prop', status: 'met', note: 'Section 1 states it.' },
+      { id: 'made-up', status: 'met', note: 'Not a real item.' },
+    ],
+    findings: [
+      { severity: 'low', category: 'seo', section: 0, title: 'No meta description', detail: 'Missing.', recommendation: 'Add one.' },
+      { severity: 'high', category: 'trust', section: 2, title: 'One logo is not proof', detail: 'Only one client logo.', recommendation: 'Add a case study.' },
+    ],
+    flow: 'Hero to proof to contact.',
+  };
+  r = await api('POST', `/api/projects/${projectId}/screens/${screenId}/ai-review`, { industry: 'corporate', brief: 'B2B buyers in manufacturing.' });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  const reviewId = r.data.review.id;
+  assert.equal(r.data.review.status, 'running');
+
+  // what the model was given
+  const text = aiCalls.at(-1).content.map((c) => c.text ?? '').join('\n');
+  assert.match(aiCalls.at(-1).system, /Do not invent statistics/);
+  assert.match(text, /Corporate \/ B2B business website/);
+  assert.match(text, /B2B buyers in manufacturing/);
+  assert.match(text, /One primary action per section/);
+  assert.match(text, /Meta description: \(missing\)/);
+  assert.match(text, /\[Header\][\s\S]*link "Services" → services\.html/);
+  assert.match(text, /\[Section 1 of 3 "Engineering that keeps plants running"\][\s\S]*link "Request a consultation" → contact\.html/);
+  assert.match(text, /\[Section 2 of 3 "Trusted by"\][\s\S]*Images: 2 \(alt text: "Shell"\); 1 without an alt attribute/);
+  assert.match(text, /Form: 2 field\(s\): Your name, Work email/);
+  assert.match(text, /\[Footer\]/);
+  assert.match(text, /- value-prop: /);
+
+  // finished in the background
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  r = await api('GET', `/api/projects/${projectId}/ai-reviews/${reviewId}`);
+  const review = r.data.review;
+  assert.equal(review.status, 'done');
+  assert.equal(review.input_tokens, 1200);
+  assert.deepEqual(review.result.findings.map((f) => f.severity), ['high', 'low'], 'most important first');
+  assert.ok(!review.result.checklist.some((c) => c.id === 'made-up'), 'unknown checklist items dropped');
+  assert.equal(review.result.checklist.find((c) => c.id === 'value-prop').status, 'met');
+  assert.equal(review.result.checklist.find((c) => c.id === 'proof').status, 'not_applicable', 'skipped items filled in');
+
+  r = await api('POST', `/api/projects/${projectId}/ai-reviews/${reviewId}/rate`, { key: 'finding:0', verdict: 'useful' });
+  assert.deepEqual(r.data.review.ratings, { 'finding:0': 'useful' });
+  r = await api('GET', `/api/projects/${projectId}/ai-reviews`);
+  assert.equal(r.data.industry, 'corporate');
+  assert.equal(r.data.brief, 'B2B buyers in manufacturing.');
+
+  // a failed call is stored as an error, not left running
+  aiReply = new Error('overloaded');
+  r = await api('POST', `/api/projects/${projectId}/screens/${screenId}/ai-review`, {});
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  r = await api('GET', `/api/projects/${projectId}/ai-reviews/${r.data.review.id}`);
+  assert.equal(r.data.review.status, 'error');
+  assert.match(r.data.review.error, /overloaded/);
+
+  // clients can't reach it
+  r = await api('GET', `/api/projects/${projectId}/ai-reviews`, undefined, { agency: false });
+  assert.equal(r.status, 401);
 });

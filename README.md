@@ -86,6 +86,23 @@ approval and a "development has started" hand-off.
 - After the last round, a "that's a wrap" celebration shows. When the final design arrives, there's an **Approve design** button,
   and approving triggers the "Development has started 🚀" screen with the live URL once shared.
 
+## AI design review (internal, phase 1)
+
+- **✨ AI review** on each page (Pages tab, and the page view) reviews the design with Claude (`claude-opus-5-5`)
+  before the client sees it. Only the agency sees it.
+- Pick the industry (corporate / B2B, e-commerce, campaign or NGO microsite, other); each has a checklist of industry
+  practices in `server/ai-rubrics.js`. Add the project brief, and your agency's design principles (saved once, used
+  in every review).
+- HTML pages are sent as a structured outline: the same numbered sections as comment locations, with headings,
+  copy, buttons and links, images and alt text, and forms. It reviews structure and content, not visuals. PDFs are
+  sent as the document, so layout is reviewed too.
+- The result: a summary and the page goal, findings ranked high / medium / low with the section they refer to and a
+  suggestion, why each section is there, a checklist marked met / partly / missing, and the user flow. Rate findings
+  👍 / 👎 to judge whether the reviews are good enough before showing anything like this to clients.
+- Setup: add `ANTHROPIC_API_KEY` to the server's environment variables (Railway: service → Variables). Optional
+  `AI_REVIEW_MODEL` to use another model. A review takes a minute or two and costs a few cents to about twenty cents
+  per page.
+
 ## HTML prototypes
 
 - Clients switch between **Desktop (1440×900), Laptop (1280×800), Tablet (768×950) and Mobile (390×750)**. Tablet

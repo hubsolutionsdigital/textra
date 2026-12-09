@@ -104,6 +104,25 @@ CREATE TABLE IF NOT EXISTS events (
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+-- AI design reviews (internal): one row per run on a page version; result is the review JSON.
+CREATE TABLE IF NOT EXISTS ai_reviews (
+  id INTEGER PRIMARY KEY,
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  screen_id INTEGER NOT NULL REFERENCES screens(id) ON DELETE CASCADE,
+  version_id INTEGER REFERENCES versions(id) ON DELETE SET NULL,
+  industry TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'running',
+  result TEXT,
+  error TEXT,
+  ratings TEXT NOT NULL DEFAULT '{}',
+  model TEXT,
+  input_tokens INTEGER,
+  output_tokens INTEGER,
+  created_by TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  finished_at TEXT
+);
+
 -- Who opened a project's client review link (by the name they entered), one row per visit.
 CREATE TABLE IF NOT EXISTS share_views (
   id INTEGER PRIMARY KEY,
@@ -203,6 +222,10 @@ function migrate(db) {
   if (!has('projects', 'terms_ack_round')) db.exec('ALTER TABLE projects ADD COLUMN terms_ack_round INTEGER');
   if (!has('projects', 'terms_ack_by')) db.exec('ALTER TABLE projects ADD COLUMN terms_ack_by TEXT');
   if (!has('projects', 'terms_ack_at')) db.exec('ALTER TABLE projects ADD COLUMN terms_ack_at TEXT');
+  // AI design review settings: the project's industry and brief, and the agency's own design principles.
+  if (!has('projects', 'ai_industry')) db.exec(`ALTER TABLE projects ADD COLUMN ai_industry TEXT NOT NULL DEFAULT ''`);
+  if (!has('projects', 'ai_brief')) db.exec(`ALTER TABLE projects ADD COLUMN ai_brief TEXT NOT NULL DEFAULT ''`);
+  if (!has('users', 'ai_principles')) db.exec(`ALTER TABLE users ADD COLUMN ai_principles TEXT NOT NULL DEFAULT ''`);
 }
 
 /** Run fn inside a transaction. */

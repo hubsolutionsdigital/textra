@@ -15,6 +15,8 @@ import {
 } from './mailer.js';
 import { parseEmails, roundSubmittedEmail } from './emails.js';
 import { collectFeedback, exportFileName, locator, toDocx, toHtml } from './export.js';
+import { AI_MODEL, aiConfigured, buildReviewRequest, callClaude, tidyResult } from './ai-review.js';
+import { INDUSTRIES } from './ai-rubrics.js';
 import { isHtmlName, isZipName, linkToEarlierSite, serveSiteFile, storeSite } from './sites.js';
 import { fileURLToPath } from 'node:url';
 
@@ -113,7 +115,7 @@ function cleanWhere(w) {
   return { section: int(w.section), sections: int(w.sections), sectionName: str(w.sectionName, 80), element: str(w.element, 120) };
 }
 
-export function createApp(db, { mailer = createMailer() } = {}) {
+export function createApp(db, { mailer = createMailer(), aiReviewer = callClaude, aiReady = aiConfigured } = {}) {
   const app = express();
   const upload = multer({ dest: UPLOAD_DIR, limits: { fileSize: 150 * 1024 * 1024 } });
   const imageUpload = multer({ dest: UPLOAD_DIR, limits: { fileSize: 15 * 1024 * 1024, files: 6 } });
@@ -873,6 +875,97 @@ export function createApp(db, { mailer = createMailer() } = {}) {
     const p = teamProject(req);
     const a = q.attachment.get(Number(req.params.attachmentId), p.id) ?? fail(404, 'File not found');
     sendStored(res, a.stored_name, a.mime);
+  });
+
+  // ---------- AI design review (internal) ----------
+
+  const aiRow = (r) =>
+    r && {
+      ...r,
+      result: r.result ? JSON.parse(r.result) : null,
+      ratings: JSON.parse(r.ratings || '{}'),
+    };
+
+  app.get('/api/ai/status', requireUser, (req, res) => {
+    const me = db.prepare('SELECT ai_principles FROM users WHERE id = ?').get(req.user.id);
+    res.json({
+      configured: aiReady(),
+      model: AI_MODEL,
+      principles: me?.ai_principles ?? '',
+      industries: Object.entries(INDUSTRIES).map(([key, v]) => ({ key, label: v.label })),
+    });
+  });
+
+  app.put('/api/ai/principles', requireUser, (req, res) => {
+    db.prepare('UPDATE users SET ai_principles = ? WHERE id = ?').run(String(req.body.principles ?? '').slice(0, 6000), req.user.id);
+    res.json({ ok: true });
+  });
+
+  app.get('/api/projects/:projectId/ai-reviews', requireUser, (req, res) => {
+    const p = ownedProject(req);
+    const rows = db.prepare('SELECT * FROM ai_reviews WHERE project_id = ? ORDER BY id DESC').all(p.id).map(aiRow);
+    res.json({ reviews: rows, industry: p.ai_industry, brief: p.ai_brief });
+  });
+
+  app.post('/api/projects/:projectId/screens/:screenId/ai-review', requireUser, (req, res) => {
+    const p = ownedProject(req);
+    if (!aiReady()) fail(503, 'AI review isn’t set up yet: add ANTHROPIC_API_KEY to the server’s environment variables');
+    const s = q.screen.get(Number(req.params.screenId), p.id) ?? fail(404, 'Page not found');
+    const version = latestVersion(s.id) ?? fail(400, 'Upload a design for this page first');
+    const industry = INDUSTRIES[req.body.industry] ? req.body.industry : p.ai_industry || 'corporate';
+    const brief = req.body.brief !== undefined ? String(req.body.brief).slice(0, 4000) : p.ai_brief;
+    db.prepare('UPDATE projects SET ai_industry = ?, ai_brief = ? WHERE id = ?').run(industry, brief, p.id);
+    if (db.prepare(`SELECT 1 FROM ai_reviews WHERE screen_id = ? AND status = 'running' AND created_at > datetime('now', '-15 minutes')`).get(s.id)) {
+      fail(409, 'A review of this page is already running');
+    }
+
+    // Other pages of the site, and where this page links to, so the review can comment on the flow.
+    const others = q.screens.all(p.id).filter((o) => o.id !== s.id).map((o) => ({ title: o.title, v: latestVersion(o.id) }));
+    const siteContext = others.length
+      ? others.map((o) => `- ${o.title}${o.v?.entry ? ` (${o.v.entry})` : ''}`).join('\n')
+      : '';
+    const principles = db.prepare('SELECT ai_principles FROM users WHERE id = ?').get(req.user.id)?.ai_principles ?? '';
+    const request = buildReviewRequest({ project: p, screen: s, version, siteContext, principles, industry, brief });
+
+    const { lastInsertRowid } = db
+      .prepare('INSERT INTO ai_reviews (project_id, screen_id, version_id, industry, created_by, model) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(p.id, s.id, version.id, industry, req.user.name, AI_MODEL);
+    const id = Number(lastInsertRowid);
+    // Runs in the background (a review takes a minute or two); the page polls for the result.
+    Promise.resolve()
+      .then(() => aiReviewer(request))
+      .then(({ result, usage, model }) => {
+        db.prepare(
+          `UPDATE ai_reviews SET status = 'done', result = ?, model = ?, input_tokens = ?, output_tokens = ?, finished_at = datetime('now') WHERE id = ?`,
+        ).run(JSON.stringify(tidyResult(result, request.checklist)), model ?? AI_MODEL, usage?.input_tokens ?? null, usage?.output_tokens ?? null, id);
+      })
+      .catch((err) => {
+        console.error(`[ai review ${id}]`, err);
+        db.prepare(`UPDATE ai_reviews SET status = 'error', error = ?, finished_at = datetime('now') WHERE id = ?`).run(
+          String(err?.message || err).slice(0, 500),
+          id,
+        );
+      });
+    res.json({ review: aiRow(db.prepare('SELECT * FROM ai_reviews WHERE id = ?').get(id)) });
+  });
+
+  app.get('/api/projects/:projectId/ai-reviews/:reviewId', requireUser, (req, res) => {
+    const p = ownedProject(req);
+    const r = db.prepare('SELECT * FROM ai_reviews WHERE id = ? AND project_id = ?').get(Number(req.params.reviewId), p.id);
+    res.json({ review: aiRow(r ?? fail(404, 'Review not found')) });
+  });
+
+  /** The team's 👍 / 👎 on one finding or checklist item ("finding:2", "check:proof"), to judge the reviews. */
+  app.post('/api/projects/:projectId/ai-reviews/:reviewId/rate', requireUser, (req, res) => {
+    const p = ownedProject(req);
+    const r = db.prepare('SELECT * FROM ai_reviews WHERE id = ? AND project_id = ?').get(Number(req.params.reviewId), p.id) ?? fail(404, 'Review not found');
+    const key = String(req.body.key ?? '').slice(0, 80) || fail(400, 'Missing item');
+    const verdict = ['useful', 'not_useful'].includes(req.body.verdict) ? req.body.verdict : null;
+    const ratings = JSON.parse(r.ratings || '{}');
+    if (verdict) ratings[key] = verdict;
+    else delete ratings[key];
+    db.prepare('UPDATE ai_reviews SET ratings = ? WHERE id = ?').run(JSON.stringify(ratings), r.id);
+    res.json({ review: aiRow(db.prepare('SELECT * FROM ai_reviews WHERE id = ?').get(r.id)) });
   });
 
   // ---------- prospect preview links ----------

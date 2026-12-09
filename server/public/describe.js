@@ -78,10 +78,29 @@ function describeTarget(el, isVisible, underPoint) {
     return out.length === 1 && kids(out[0]).length > 1 ? blocksOf(out[0]) : out;
   }
 
-  var doc = el.ownerDocument;
+  // Called with a whole document instead of an element: return the page's numbered sections (the AI
+  // design review uses this so its "Section 3" matches the comment locations).
+  var listing = el && el.nodeType === 9;
+  var doc = listing ? el : el.ownerDocument;
   var body = doc && doc.body;
   var result = { section: 0, sections: 0, sectionName: '', element: '' };
-  if (!body) return result;
+  if (!body) return listing ? { sections: [], main: null } : result;
+
+  /** "Header", "Footer", "Navigation", or the block's label, heading or id. */
+  function nameOf(b, isOutside) {
+    var bt = tag(b);
+    var role = attr(b, 'role');
+    var heading = b.querySelector && b.querySelector('h1, h2, h3');
+    if (bt === 'HEADER' || role === 'banner') return 'Header';
+    if (bt === 'FOOTER' || role === 'contentinfo') return 'Footer';
+    if (bt === 'NAV' || role === 'navigation') return 'Navigation';
+    return (
+      attr(b, 'aria-label') ||
+      (heading && text(heading, 50)) ||
+      humanize(b.id) ||
+      (isOutside ? humanize(String(b.className || '').split(' ')[0]) : '')
+    );
+  }
 
   // Content sections: inside <main> when the page has one, else the top-level blocks of the page.
   var main = body.querySelector('main, [role="main"]');
@@ -90,6 +109,14 @@ function describeTarget(el, isVisible, underPoint) {
     return main || !/^(HEADER|FOOTER|NAV)$/.test(tag(b));
   });
   result.sections = numbered.length;
+  if (listing) {
+    return {
+      main: main,
+      sections: numbered.map(function (b, i) {
+        return { index: i + 1, el: b, name: nameOf(b, false) };
+      }),
+    };
+  }
 
   var section = null;
   for (var i = 0; i < numbered.length; i++) {
@@ -107,21 +134,7 @@ function describeTarget(el, isVisible, underPoint) {
   }
 
   var block = section || outside;
-  if (block) {
-    var bt = tag(block);
-    var role = attr(block, 'role');
-    var heading = block.querySelector && block.querySelector('h1, h2, h3');
-    if (bt === 'HEADER' || role === 'banner') result.sectionName = 'Header';
-    else if (bt === 'FOOTER' || role === 'contentinfo') result.sectionName = 'Footer';
-    else if (bt === 'NAV' || role === 'navigation') result.sectionName = 'Navigation';
-    else {
-      result.sectionName =
-        attr(block, 'aria-label') ||
-        (heading && text(heading, 50)) ||
-        humanize(block.id) ||
-        (outside ? humanize(String(block.className || '').split(' ')[0]) : '');
-    }
-  }
+  if (block) result.sectionName = nameOf(block, !!outside);
 
   // The thing that was clicked: a button or link it sits in wins (clicks often land on an inner
   // span or icon), otherwise the nearest meaningful element within a few levels.
