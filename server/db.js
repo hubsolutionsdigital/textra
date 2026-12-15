@@ -226,6 +226,8 @@ function migrate(db) {
   if (!has('projects', 'ai_industry')) db.exec(`ALTER TABLE projects ADD COLUMN ai_industry TEXT NOT NULL DEFAULT ''`);
   if (!has('projects', 'ai_brief')) db.exec(`ALTER TABLE projects ADD COLUMN ai_brief TEXT NOT NULL DEFAULT ''`);
   if (!has('users', 'ai_principles')) db.exec(`ALTER TABLE users ADD COLUMN ai_principles TEXT NOT NULL DEFAULT ''`);
+  // Impact dashboard: the agency's time estimates and "before the portal" baseline (JSON).
+  if (!has('users', 'impact_settings')) db.exec(`ALTER TABLE users ADD COLUMN impact_settings TEXT NOT NULL DEFAULT '{}'`);
 }
 
 /** Run fn inside a transaction. */

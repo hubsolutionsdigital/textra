@@ -17,6 +17,7 @@ import { parseEmails, roundSubmittedEmail } from './emails.js';
 import { collectFeedback, exportFileName, locator, toDocx, toHtml } from './export.js';
 import { AI_MODEL, aiConfigured, buildReviewRequest, callClaude, tidyResult } from './ai-review.js';
 import { INDUSTRIES } from './ai-rubrics.js';
+import { cleanImpactSettings, computeImpact, impactCsv, readImpactSettings } from './impact.js';
 import { isHtmlName, isZipName, linkToEarlierSite, serveSiteFile, storeSite } from './sites.js';
 import { fileURLToPath } from 'node:url';
 
@@ -877,6 +878,25 @@ export function createApp(db, { mailer = createMailer(), aiReviewer = callClaude
     sendStored(res, a.stored_name, a.mime);
   });
 
+  // ---------- impact dashboard ----------
+
+  const impactFor = (req) => {
+    const raw = db.prepare('SELECT impact_settings FROM users WHERE id = ?').get(req.user.id)?.impact_settings;
+    return computeImpact(db, req.user.id, readImpactSettings(raw));
+  };
+  app.get('/api/impact', requireUser, (req, res) => res.json(impactFor(req)));
+  app.put('/api/impact/settings', requireUser, (req, res) => {
+    const current = readImpactSettings(db.prepare('SELECT impact_settings FROM users WHERE id = ?').get(req.user.id)?.impact_settings);
+    const next = { ...current, ...cleanImpactSettings(req.body ?? {}) };
+    db.prepare('UPDATE users SET impact_settings = ? WHERE id = ?').run(JSON.stringify(next), req.user.id);
+    res.json(impactFor(req));
+  });
+  app.get('/api/impact.csv', requireUser, (req, res) => {
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="portal-impact-by-month.csv"');
+    res.send(impactCsv(impactFor(req)));
+  });
+
   // ---------- AI design review (internal) ----------
 
   const aiRow = (r) =>
@@ -1099,6 +1119,7 @@ export function createApp(db, { mailer = createMailer(), aiReviewer = callClaude
     const disposition = (kind, name) =>
       `${kind}; filename="${name.replace(/[^\x20-\x7e]|"/g, '_')}"; filename*=UTF-8''${encodeURIComponent(name)}`;
     res.setHeader('Cache-Control', 'private, no-store');
+    logEvent(p, req.user?.name ?? 'Team', 'exported', `Feedback exported as ${req.query.format === 'html' ? 'PDF / print' : 'Word'}`);
     if (req.query.format === 'html') {
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
       res.setHeader('Content-Disposition', disposition('inline', exportFileName(data, 'html')));

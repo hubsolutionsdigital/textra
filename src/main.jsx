@@ -10,6 +10,7 @@ import ClientPortal from './pages/ClientPortal.jsx';
 import TeamReview from './pages/TeamReview.jsx';
 import PreviewPortal from './pages/PreviewPortal.jsx';
 import EmailSettings from './pages/EmailSettings.jsx';
+import Impact from './pages/Impact.jsx';
 import '@fontsource-variable/dm-sans';
 import '@fontsource-variable/dm-sans/wght-italic.css';
 import './styles.css';
@@ -27,6 +28,7 @@ createRoot(document.getElementById('root')).render(
           <Route element={<RequireAuth />}>
             <Route path="/projects" element={<Projects />} />
             <Route path="/settings/email" element={<EmailSettings />} />
+            <Route path="/impact" element={<Impact />} />
             <Route path="/projects/:projectId" element={<ProjectAdmin />} />
             <Route path="/projects/:projectId/screens/:screenId" element={<AgencyScreen />} />
           </Route>

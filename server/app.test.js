@@ -1171,3 +1171,64 @@ test('AI design review: page outline with numbered sections goes to the model; r
   r = await api('GET', `/api/projects/${projectId}/ai-reviews`, undefined, { agency: false });
   assert.equal(r.status, 401);
 });
+
+test('impact dashboard counts rounds, comments, AI reviews and exports, and estimates hours saved', async () => {
+  await api('POST', '/api/auth/register', { email: 'impact@studio.test', name: 'Studio', password: 'password1' });
+  let r = await api('GET', '/api/impact');
+  assert.equal(r.data.totals.projects, 0);
+  assert.equal(r.data.settings.compile_min_per_round, 60, 'defaults');
+
+  r = await api('POST', '/api/projects', { name: 'Impact', notify_emails: 'pm@studio.test', max_rounds: 1 });
+  const { id: projectId, share_token: shareToken } = r.data.project;
+  const fd = new FormData();
+  fd.append('title', 'Home');
+  fd.append('file', new Blob(['<html><body><main><section><h1>Hi</h1></section></main></body></html>'], { type: 'text/html' }), 'index.html');
+  r = await api('POST', `/api/projects/${projectId}/screens`, fd);
+  const screenId = r.data.screens[0].id;
+  await api('POST', `/api/share/${shareToken}/join`, { name: 'Jane' }, { agency: false });
+  for (const kind of ['change', 'change', 'love']) {
+    await api('POST', `/api/share/${shareToken}/comments`, { author_name: 'Jane', screen_id: screenId, kind, body: 'x', x: 0.5, y: 0.5 }, { agency: false });
+  }
+  r = await api('GET', `/api/projects/${projectId}`);
+  await api('PATCH', `/api/projects/${projectId}/comments/${r.data.comments[0].id}`, { status: 'done' });
+  await api('POST', `/api/share/${shareToken}/screens/${screenId}/reviewed`, { author_name: 'Jane' }, { agency: false });
+  await api('POST', `/api/share/${shareToken}/submit`, { author_name: 'Jane' }, { agency: false });
+  await api('POST', `/api/projects/${projectId}/advance`, { action: 'send_final' });
+  await api('POST', `/api/share/${shareToken}/approve`, { author_name: 'Jane' }, { agency: false });
+  aiReply = { summary: 's', page_goal: 'g', sections: [], checklist: [], findings: [{ severity: 'low', category: 'seo', section: 0, title: 't', detail: 'd', recommendation: 'r' }], flow: 'f' };
+  r = await api('POST', `/api/projects/${projectId}/screens/${screenId}/ai-review`, { industry: 'corporate' });
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  await api('POST', `/api/projects/${projectId}/ai-reviews/${r.data.review.id}/rate`, { key: 'finding:0', verdict: 'useful' });
+  await fetch(`${base}/api/projects/${projectId}/export?format=html`, { headers: { cookie } });
+
+  r = await api('PUT', '/api/impact/settings', { compile_min_per_round: 90, team_size: 2, baseline_rounds_per_project: 4, junk: 1, locate_min_per_comment: -5 });
+  const t = r.data.totals;
+  assert.equal(r.data.settings.compile_min_per_round, 90);
+  assert.equal(r.data.settings.locate_min_per_comment, 2, 'invalid values fall back to the default');
+  assert.equal(r.data.settings.junk, undefined);
+  assert.equal(t.projects, 1);
+  assert.equal(t.projects_approved, 1);
+  assert.equal(t.rounds_submitted, 1);
+  assert.equal(t.comments, 3);
+  assert.equal(t.change_requests, 2);
+  assert.equal(t.change_requests_handled, 1);
+  assert.equal(t.avg_rounds_per_approved_project, 1);
+  assert.ok(t.avg_turnaround_days !== null && t.avg_turnaround_days >= 0, 'submit → final sent measured');
+  assert.equal(t.ai_reviews, 1);
+  assert.equal(t.ai_findings, 1);
+  assert.equal(t.ai_useful_rate, 100);
+  assert.equal(t.ai_project_adoption, 100);
+  assert.equal(t.exports, 1);
+  // 3 comments × 2 + 1 round × 90 + 1 review × 45 + 1 export × 45 = 186 min
+  assert.equal(t.hours_saved, 3.1);
+  assert.equal(t.hours_saved_per_person, 1.6);
+  assert.equal(r.data.months.length, 1);
+  assert.equal(r.data.projects[0].handled_pct, 50);
+
+  const csv = await fetch(`${base}/api/impact.csv`, { headers: { cookie } });
+  const text = await csv.text();
+  assert.match(text, /^Month,Rounds submitted,Client comments/);
+  assert.match(text, /\n\d{4}-\d{2},1,3,[\d.]*,1,1,3\.1/);
+  r = await api('GET', '/api/impact', undefined, { agency: false });
+  assert.equal(r.status, 401);
+});

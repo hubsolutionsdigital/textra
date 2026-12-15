@@ -2533,3 +2533,118 @@ label {
   border-color: var(--border);
   background: var(--surface);
 }
+
+/* ---------- impact dashboard ---------- */
+.impact-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 12px;
+}
+.impact-card {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  border-radius: var(--radius);
+  padding: 14px 16px;
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.impact-card strong {
+  font-size: 1.7rem;
+  line-height: 1.2;
+}
+.impact-card.hero {
+  background: var(--primary);
+  color: #fff;
+  border-color: var(--primary);
+}
+.impact-card.hero .impact-label {
+  color: rgba(255, 255, 255, 0.8);
+}
+.impact-label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+.impact-good {
+  color: var(--success);
+}
+.impact-bad {
+  color: var(--danger);
+}
+.impact-panel {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  border-radius: var(--radius);
+  padding: 16px 18px;
+  box-shadow: var(--shadow);
+  overflow-x: auto;
+}
+.impact-panel h2 {
+  font-size: 1.1rem;
+  margin: 0 0 10px;
+}
+.impact-panel h3 {
+  font-size: 1rem;
+  margin: 8px 0 0;
+}
+.impact-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+.impact-table th {
+  text-align: left;
+  font-size: 0.78rem;
+  color: var(--muted);
+  font-weight: 600;
+  border-bottom: 1px solid var(--border);
+  padding: 6px 8px;
+}
+.impact-table td {
+  border-bottom: 1px solid var(--border);
+  padding: 8px;
+  vertical-align: top;
+}
+.impact-table tr.total td {
+  font-weight: 700;
+  border-bottom: none;
+}
+.impact-table td:last-child {
+  white-space: nowrap;
+}
+.impact-track {
+  display: inline-block;
+  width: 120px;
+  height: 8px;
+  background: var(--bg);
+  border-radius: 4px;
+  margin-right: 8px;
+  vertical-align: middle;
+  overflow: hidden;
+}
+.impact-bar {
+  display: block;
+  height: 100%;
+  background: var(--primary);
+  border-radius: 4px;
+}
+.impact-card .small strong {
+  font-size: inherit;
+}
+.impact-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 14px;
+}
+.impact-input {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.impact-input input {
+  width: 110px;
+}

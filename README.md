@@ -86,6 +86,15 @@ approval and a "development has started" hand-off.
 - After the last round, a "that's a wrap" celebration shows. When the final design arrives, there's an **Approve design** button,
   and approving triggers the "Development has started 🚀" screen with the live URL once shared.
 
+## Impact dashboard
+
+**📈 Impact** (top bar) measures what the portal and its AI do for the team, from data the portal already records:
+average turnaround (client feedback in → next version out), rounds per approved project, days from kickoff to
+approval, client feedback handled, AI design reviews (findings, % rated useful, share of projects using it) and
+feedback exports. **Estimated hours saved** multiplies those counts by time assumptions you set once (minutes per
+task the manual way). Add a **"before the portal" baseline** from 3–5 past projects to see before/after changes.
+Month-by-month figures download as CSV (e.g. for an award submission).
+
 ## AI design review (internal, phase 1)
 
 - **✨ AI review** on each page (Pages tab, and the page view) reviews the design with Claude (`claude-opus-5-5`)
