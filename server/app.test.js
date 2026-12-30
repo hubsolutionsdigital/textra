@@ -816,7 +816,7 @@ test('client answers the team’s question; the team sees it highlighted until m
   assert.equal(r.data.comments[0].client_reply_seen_at, null);
 });
 
-test('prospect preview links: no comments, name collected, expire within 5 days or when turned off', async () => {
+test('prospect preview links: no comments, name collected, expire within 60 days or when turned off', async () => {
   await api('POST', '/api/auth/register', { email: 'preview@studio.test', name: 'Hub Solutions', password: 'password1' });
   let r = await api('POST', '/api/projects', { name: 'TILY TEA', notify_emails: 'pm@studio.test' });
   const { id: projectId, share_token: shareToken } = r.data.project;
@@ -831,8 +831,13 @@ test('prospect preview links: no comments, name collected, expire within 5 days 
   await api('POST', `/api/share/${shareToken}/join`, { name: 'Client' }, { agency: false });
   await api('POST', `/api/share/${shareToken}/comments`, { author_name: 'Client', screen_id: r.data.screens[0].id, kind: 'change', body: 'Secret client feedback', x: 0.5, y: 0.5 }, { agency: false });
 
-  r = await api('POST', `/api/projects/${projectId}/previews`, { days: 6 });
-  assert.equal(r.status, 400, 'at most 5 days');
+  r = await api('POST', `/api/projects/${projectId}/previews`, { days: 61 });
+  assert.equal(r.status, 400, 'at most 60 days');
+  r = await api('POST', `/api/projects/${projectId}/previews`, { days: 60, label: 'Long' });
+  assert.equal(r.status, 200);
+  const long = r.data.links[0];
+  const longDays = (Date.parse(`${long.expires_at.replace(' ', 'T')}Z`) - Date.now()) / 864e5;
+  assert.ok(longDays > 59.9 && longDays <= 60, `expires in 60 days (${longDays})`);
   r = await api('POST', `/api/projects/${projectId}/previews`, { days: 5, label: 'Acme' });
   assert.equal(r.status, 200, JSON.stringify(r.data));
   const link = r.data.links[0];
@@ -996,8 +1001,10 @@ test('an expired or turned-off preview link can be extended, keeping the same ad
   assert.equal(r.status, 404, 'a cut-off link says so');
   assert.match(r.data.error, /whole link was copied/);
 
-  r = await api('POST', `/api/projects/${projectId}/previews/${link.id}/extend`, { days: 6 });
-  assert.equal(r.status, 400, 'still at most 5 days');
+  r = await api('POST', `/api/projects/${projectId}/previews/${link.id}/extend`, { days: 61 });
+  assert.equal(r.status, 400, 'still at most 60 days');
+  r = await api('POST', `/api/projects/${projectId}/previews/${link.id}/extend`, { days: 45 });
+  assert.equal(r.status, 200, '45 days is fine');
   r = await api('POST', `/api/projects/${projectId}/previews/${link.id}/extend`, { days: 3 });
   assert.equal(r.status, 200);
   const extended = r.data.links[0];

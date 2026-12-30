@@ -990,7 +990,7 @@ export function createApp(db, { mailer = createMailer(), aiReviewer = callClaude
 
   // ---------- prospect preview links ----------
 
-  const PREVIEW_MAX_DAYS = 5;
+  const PREVIEW_MAX_DAYS = 60;
   /** A preview link that still works (not expired, not revoked), or null. */
   const livePreview = (tok) =>
     db
@@ -1030,7 +1030,7 @@ export function createApp(db, { mailer = createMailer(), aiReviewer = callClaude
     res.json({ links: previewLinks(p) });
   });
 
-  /** Gives a link (expired, turned off or still running) a fresh 1–5 days from now, keeping the same address. */
+  /** Gives a link (expired, turned off or still running) a fresh 1–60 days from now, keeping the same address. */
   app.post('/api/projects/:projectId/previews/:linkId/extend', requireUser, (req, res) => {
     const p = ownedProject(req);
     const days = Math.round(Number(req.body.days ?? PREVIEW_MAX_DAYS));

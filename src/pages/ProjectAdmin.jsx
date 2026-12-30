@@ -227,7 +227,9 @@ function ShareBox({ project, viewers }) {
   );
 }
 
-/** Comment-free preview links for prospects: valid 1–5 days, each viewer leaves their name. */
+/** Comment-free preview links for prospects: valid 1–60 days, each viewer leaves their name. */
+const PREVIEW_DAY_OPTIONS = [1, 2, 3, 5, 7, 14, 21, 30, 45, 60];
+
 function PreviewLinks({ project }) {
   const [links, setLinks] = useState(null);
   const [open, setOpen] = useState(false);
@@ -261,7 +263,7 @@ function PreviewLinks({ project }) {
         <div className="grow">
           <strong>Preview links for prospects</strong>
           <div className="muted small">
-            Just the designs: no comments or review steps. Viewers enter their name; links expire after up to 5 days.
+            Just the designs: no comments or review steps. Viewers enter their name; links expire after up to 60 days.
           </div>
         </div>
         {links.length > active.length && (
@@ -284,7 +286,7 @@ function PreviewLinks({ project }) {
           maxLength={80}
         />
         <select value={days} onChange={(e) => setDays(Number(e.target.value))} aria-label="Valid for">
-          {[1, 2, 3, 4, 5].map((d) => (
+          {PREVIEW_DAY_OPTIONS.map((d) => (
             <option key={d} value={d}>
               Valid {d} day{d === 1 ? '' : 's'}
             </option>
@@ -358,7 +360,7 @@ function PreviewLinks({ project }) {
   );
 }
 
-/** "Extend link" with how many days from today (1–5); the link address stays the same. */
+/** "Extend link" with how many days from today (1–60); the link address stays the same. */
 function ExtendLink({ label, onExtend, compact }) {
   const [days, setDays] = useState(5);
   const [picking, setPicking] = useState(!compact);
@@ -372,7 +374,7 @@ function ExtendLink({ label, onExtend, compact }) {
   return (
     <span className="extend-link">
       <select value={days} onChange={(e) => setDays(Number(e.target.value))} aria-label="Extend by">
-        {[1, 2, 3, 4, 5].map((d) => (
+        {PREVIEW_DAY_OPTIONS.map((d) => (
           <option key={d} value={d}>
             {d} day{d === 1 ? '' : 's'} from today
           </option>
